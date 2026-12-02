@@ -10,33 +10,22 @@ namespace Refactor.Pooling
         private readonly T[] _storage;
         private readonly TPolicy _policy;
         private int _ptr;
-        
+
 #if DEVELOPMENT_BUILD
         private int _rejectedCount;
-        
-        /// <summary>
-        /// 被拒绝归还的对象数量.
-        /// </summary>
+
         public int RejectedCount => _rejectedCount;
 #endif
-        
-        /// <summary>
-        /// 创建池
-        /// </summary>
-        /// <param name="policy">池策略</param>
-        /// <param name="capacity">池容量（固定）</param>
+
         public Pool(TPolicy policy, int capacity)
         {
             if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));
-            
+
             _storage = new T[capacity];
             _policy = policy;
             _ptr = 0;
         }
-        
-        /// <summary>
-        /// 租借对象
-        /// </summary>
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public T Rent()
         {
@@ -47,15 +36,12 @@ namespace Refactor.Pooling
                 _policy.OnRent(obj);
                 return obj;
             }
-            
+
             var newObj = _policy.Create();
             _policy.OnRent(newObj);
             return newObj;
         }
-        
-        /// <summary>
-        /// 归还对象
-        /// </summary>
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Return(T obj)
         {
@@ -72,18 +58,12 @@ namespace Refactor.Pooling
             }
 #endif
         }
-        
-        /// <summary>
-        /// 租借对象（RAII 模式）
-        /// </summary>
+
         public PooledScope<T, TPolicy> RentScoped()
         {
             return new PooledScope<T, TPolicy>(this, Rent());
         }
-        
-        /// <summary>
-        /// 预热池（预先创建对象）
-        /// </summary>
+
         public void Prewarm(int count)
         {
             for (var i = 0; i < count && _ptr < _storage.Length; i++)
@@ -95,10 +75,7 @@ namespace Refactor.Pooling
                 }
             }
         }
-        
-        /// <summary>
-        /// 清空池
-        /// </summary>
+
         public void Clear()
         {
             for (var i = 0; i < _ptr; i++)
