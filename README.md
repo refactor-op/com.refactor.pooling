@@ -1,41 +1,55 @@
 # com.refactor.pooling
 
-`com.refactor.pooling` is a Unity C# object-pooling package for deterministic fixed-capacity reuse of reference types through struct policies.
+[English](README.md) / [简体中文](README.zh-CN.md)
 
-## Requirements
-
-- Unity 2021.3 or newer
-- A Unity scripting runtime with C# 9 support
+Reuse reference types with a fixed number of idle slots. An empty pool creates another object on demand. Capacity limits how many returned objects stay in memory, so a burst of requests can exceed capacity without resizing the backing array.
 
 ## Install
 
-Add this Git URL in Unity Package Manager:
+Use Unity 2021.3 or later with C# 9. In **Package Manager → Add package from git URL**, enter the following URL.
 
 ```text
 https://github.com/refactor-op/com.refactor.pooling.git
 ```
 
-## API
+## Rent a scratch list
 
-| Type | Purpose |
-| --- | --- |
-| `Pool<T, TPolicy>` | Fixed-capacity pool using a struct `IPoolPolicy<T>` implementation |
-| `Pools.Create` | Creates a typed pool with an explicit policy and capacity |
-| `PooledScope<T, TPolicy>` | Returns a rented object when the scope is disposed |
-| `ListPool<T>` | Shared pool for `List<T>` |
-| `DictionaryPool<TKey, TValue>` | Shared pool for `Dictionary<TKey, TValue>` |
-| `HashSetPool<T>` | Shared pool for `HashSet<T>` |
-| `QueuePool<T>` | Shared pool for `Queue<T>` |
-| `StackPool<T>` | Shared pool for `Stack<T>` |
+The first rental appends an ID. Leaving the `using` block clears and returns the list. The next rental gets the same empty instance, so `CheckReuse()` returns `true`.
 
-## Policy contract
+```csharp
+using System.Collections.Generic;
+using Refactor.Pooling;
 
-`IPoolPolicy<T>` has three operations: `Create` makes a new instance, `OnRent` prepares an instance for use, and `OnReturn` cleans an instance and decides whether the pool accepts it.
+public static class ScratchLists
+{
+    public static bool CheckReuse()
+    {
+        var pool = Pools.Create<List<int>, ListPoolPolicy<int>>(
+            new ListPoolPolicy<int>(), 1);
 
-## Behavior
+        List<int> first;
+        using (var rental = pool.RentScoped())
+        {
+            first = rental.Value;
+            first.Add(42);
+        }
 
-Pools do not resize their backing storage. Objects returned after capacity is reached are rejected. `Prewarm` populates available storage, `Clear` releases references, and `RentScoped` provides scoped return semantics. Development builds expose `RejectedCount` for capacity tuning.
+        using var next = pool.RentScoped();
+        return ReferenceEquals(first, next.Value) && next.Value.Count == 0;
+    }
+}
+```
 
-## License
+Keep each [PooledScope](Runtime/Pooling.Contract.cs) local. It is a `ref struct`. Copying the scope or returning its value manually can return the same object twice. For a manual rental, pair `Rent()` with `Return(obj)` in a `finally` block. Synchronize access externally if callers share a pool across threads.
 
-MIT
+## Control reuse
+
+- [Pools.Create](Runtime/Creational/Pools.cs) takes a positive capacity and a struct implementing [`IPoolPolicy<T>`](Runtime/Pooling.Contract.cs). `Create` constructs an instance and `OnRent` prepares it. `OnReturn` runs even when the pool is full and can reject the object by returning `false`.
+- [Pool](Runtime/Core/Pool.cs) reuses the most recently returned object first. `Prewarm(count)` attempts to stock empty slots. `Clear()` drops idle references. With `DEVELOPMENT_BUILD`, `RejectedCount` counts returns rejected by policy or capacity.
+- [Shared collection pools](Runtime/Extra/Creational/Pools.cs) include `ListPool`, `DictionaryPool`, `HashSetPool`, `QueuePool` and `StackPool`. Each closed generic type retains up to 64 collections. The [policies](Runtime/Extra/Core/PoolPolicy.cs) clear their contents on return.
+
+## Verify
+
+In a Unity test project with the Unity Test Framework, add `"testables": ["com.refactor.pooling"]` at the top level of `Packages/manifest.json` or append the package name to the existing list. Open **Window → General → Test Runner**, select **EditMode** and run [PoolingTests](Tests/PoolingTests.cs). The six tests cover reuse, capacity, cleanup, scope disposal and prewarming.
+
+[MIT license](LICENSE)
